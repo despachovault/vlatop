@@ -2,10 +2,11 @@ package incus
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // blockedPrivateCIDRs defines non-Internet address ranges blocked on egress from user containers
@@ -89,21 +90,21 @@ func desiredACLRules(gwIP string) []aclRuleSpec {
 	return rules
 }
 
-type incusACLJSON struct {
-	Egress  []incusACLRuleJSON `json:"egress"`
-	Ingress []incusACLRuleJSON `json:"ingress"`
+type incusACLDoc struct {
+	Egress  []incusACLRule `yaml:"egress"`
+	Ingress []incusACLRule `yaml:"ingress"`
 }
 
-type incusACLRuleJSON struct {
-	Action          string `json:"action"`
-	Source          string `json:"source"`
-	Destination     string `json:"destination"`
-	Protocol        string `json:"protocol"`
-	DestinationPort string `json:"destination_port"`
-	Description     string `json:"description"`
+type incusACLRule struct {
+	Action          string `yaml:"action"`
+	Source          string `yaml:"source"`
+	Destination     string `yaml:"destination"`
+	Protocol        string `yaml:"protocol"`
+	DestinationPort string `yaml:"destination_port"`
+	Description     string `yaml:"description"`
 }
 
-func ruleMatches(existing incusACLRuleJSON, want aclRuleSpec) bool {
+func ruleMatches(existing incusACLRule, want aclRuleSpec) bool {
 	return strings.EqualFold(existing.Action, want.Action) &&
 		strings.TrimSpace(existing.Source) == want.Source &&
 		strings.TrimSpace(existing.Destination) == want.Destination &&
@@ -111,10 +112,10 @@ func ruleMatches(existing incusACLRuleJSON, want aclRuleSpec) bool {
 		strings.TrimSpace(existing.DestinationPort) == want.DestinationPort
 }
 
-func missingACLRules(rawJSON []byte, desired []aclRuleSpec) ([]aclRuleSpec, error) {
-	var acl incusACLJSON
-	if err := json.Unmarshal(rawJSON, &acl); err != nil {
-		return nil, fmt.Errorf("parsear ACL JSON de Incus: %w", err)
+func missingACLRules(rawYAML []byte, desired []aclRuleSpec) ([]aclRuleSpec, error) {
+	var acl incusACLDoc
+	if err := yaml.Unmarshal(rawYAML, &acl); err != nil {
+		return nil, fmt.Errorf("parsear ACL YAML de Incus: %w", err)
 	}
 	var missing []aclRuleSpec
 	for _, want := range desired {
@@ -237,12 +238,12 @@ func (b *RealBackend) EnsureNetwork(ctx context.Context) error {
 }
 
 func (b *RealBackend) ensureIsolationACL(ctx context.Context, aclName, gwIP string) error {
-	raw, err := b.run(ctx, "network", "acl", "show", aclName, "--format", "json")
+	raw, err := b.run(ctx, "network", "acl", "show", aclName)
 	if err != nil {
 		if _, createErr := b.run(ctx, "network", "acl", "create", aclName); createErr != nil {
 			return fmt.Errorf("crear ACL %q: %w", aclName, createErr)
 		}
-		raw, err = b.run(ctx, "network", "acl", "show", aclName, "--format", "json")
+		raw, err = b.run(ctx, "network", "acl", "show", aclName)
 		if err != nil {
 			return fmt.Errorf("leer ACL %q tras crearla: %w", aclName, err)
 		}

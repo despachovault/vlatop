@@ -69,14 +69,16 @@ func TestBlockedPrivateCIDRs(t *testing.T) {
 }
 
 func TestMissingACLRulesIdempotent(t *testing.T) {
-	raw := []byte(`{
-		"egress": [
-			{"action": "drop", "destination": "10.0.0.0/8"}
-		],
-		"ingress": [
-			{"action": "allow", "source": "10.214.0.1/32", "protocol": "tcp", "destination_port": "14500-15399"}
-		]
-	}`)
+	raw := []byte(`name: vlatop-isolated
+egress:
+  - action: drop
+    destination: 10.0.0.0/8
+ingress:
+  - action: allow
+    source: 10.214.0.1/32
+    protocol: tcp
+    destination_port: 14500-15399
+`)
 	desired := desiredACLRules("10.214.0.1")
 	missing, err := missingACLRules(raw, desired)
 	if err != nil {
