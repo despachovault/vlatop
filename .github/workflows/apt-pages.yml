@@ -1,0 +1,205 @@
+name: Publish APT Repository (GitHub Pages)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión del paquete .deb (sin 'v', ej. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "apt-pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Debian packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev apt-utils gnupg
+
+      - name: Run tests
+        run: go test -v ./...
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            RAW="${{ github.ref_name }}"
+            VERSION="${RAW#v}"
+          else
+            VERSION="${{ github.event.inputs.version || '0.1.0' }}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Versión a empaquetar: ${VERSION}"
+
+      - name: Build static Go binary (linux/amd64)
+        run: |
+          mkdir -p build
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+            -trimpath \
+            -ldflags="-s -w" \
+            -o build/vlatop \
+            ./cmd/vlatop
+
+      - name: Build .deb package
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          PKG="build/vlatop_${VER}_amd64"
+          mkdir -p "${PKG}/DEBIAN" \
+                   "${PKG}/usr/local/bin" \
+                   "${PKG}/lib/systemd/system" \
+                   "${PKG}/etc/vlatop" \
+                   "site/pool/main/v/vlatop" \
+                   "site/dists/stable/main/binary-amd64"
+
+          install -m 0755 build/vlatop "${PKG}/usr/local/bin/vlatop"
+          install -m 0644 packaging/vlatop.service "${PKG}/lib/systemd/system/vlatop.service"
+          install -m 0644 packaging/config.yaml "${PKG}/etc/vlatop/config.yaml"
+
+          cat > "${PKG}/DEBIAN/control" <<EOF
+          Package: vlatop
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: manuelbernalcarvajal@gmail.com
+          Homepage: https://github.com/despachovault/vlatop
+          Description: Lightweight web desktop daemon over Incus Debian containers
+           Single Go binary providing a modular web desktop, terminal (xterm.js),
+           file explorer, tabbed notepad, curated App Store, and on-demand Xpra
+           GUI apps backed by unprivileged Debian system containers in Incus.
+          EOF
+
+          cat > "${PKG}/DEBIAN/conffiles" <<EOF
+          /etc/vlatop/config.yaml
+          EOF
+
+          cat > "${PKG}/DEBIAN/postinst" <<'EOF'
+          #!/bin/sh
+          set -e
+          mkdir -p /var/lib/vlatop
+          chmod 0700 /var/lib/vlatop
+          if command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+          fi
+          exit 0
+          EOF
+          chmod 0755 "${PKG}/DEBIAN/postinst"
+
+          dpkg-deb --root-owner-group --build "${PKG}" "site/pool/main/v/vlatop/vlatop_${VER}_amd64.deb"
+
+      - name: Generate APT metadata (Packages & Release)
+        run: |
+          cd site
+          dpkg-scanpackages --arch amd64 pool/ /dev/null > dists/stable/main/binary-amd64/Packages
+          gzip -k -9 dists/stable/main/binary-amd64/Packages
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Origin="vlatop" \
+            -o APT::FTPArchive::Release::Label="vlatop" \
+            -o APT::FTPArchive::Release::Suite="stable" \
+            -o APT::FTPArchive::Release::Codename="stable" \
+            -o APT::FTPArchive::Release::Architectures="amd64" \
+            -o APT::FTPArchive::Release::Components="main" \
+            -o APT::FTPArchive::Release::Description="Repositorio APT oficial de vlatop" \
+            release dists/stable > dists/stable/Release
+
+      - name: Sign APT repository with GPG
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          chmod 700 "$GNUPGHOME"
+
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          KEY_FPR="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+          echo "Firmando con clave GPG: ${KEY_FPR}"
+
+          gpg --batch --yes --armor --export "$KEY_FPR" > site/key.asc
+          gpg --batch --yes --dearmor -o site/vlatop-archive-keyring.gpg site/key.asc
+
+          PASS_ARGS=()
+          if [[ -n "${GPG_PASSPHRASE:-}" ]]; then
+            PASS_ARGS=(--passphrase "$GPG_PASSPHRASE")
+          fi
+
+          gpg --batch --yes --pinentry-mode loopback "${PASS_ARGS[@]}" \
+            --default-key "$KEY_FPR" \
+            --detach-sign --armor --digest-algo SHA256 \
+            -o site/dists/stable/Release.gpg \
+            site/dists/stable/Release
+
+          gpg --batch --yes --pinentry-mode loopback "${PASS_ARGS[@]}" \
+            --default-key "$KEY_FPR" \
+            --clearsign --digest-algo SHA256 \
+            -o site/dists/stable/InRelease \
+            site/dists/stable/Release
+
+          rm -rf "$GNUPGHOME"
+
+      - name: Generate landing page
+        run: |
+          cat > site/index.html <<EOF
+          <!DOCTYPE html>
+          <html lang="es">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <title>vlatop — Repositorio APT</title>
+            <style>
+              body { font-family: system-ui, sans-serif; background: #0b1020; color: #eef2ff; max-width: 760px; margin: 48px auto; padding: 0 20px; line-height: 1.6; }
+              pre { background: #111827; border: 1px solid #334155; padding: 14px; border-radius: 10px; overflow-x: auto; }
+              code { color: #38bdf8; }
+              a { color: #818cf8; }
+            </style>
+          </head>
+          <body>
+            <h1>Repositorio APT de vlatop</h1>
+            <p>Versión publicada: <strong>${{ steps.ver.outputs.version }}</strong> (<code>amd64</code>).</p>
+            <pre><code>curl -fsSL https://despachovault.github.io/vlatop/vlatop-archive-keyring.gpg \\
+            | sudo tee /etc/apt/keyrings/vlatop.gpg &gt; /dev/null
+
+          echo "deb [signed-by=/etc/apt/keyrings/vlatop.gpg arch=amd64] https://despachovault.github.io/vlatop stable main" \\
+            | sudo tee /etc/apt/sources.list.d/vlatop.list &gt; /dev/null
+
+          sudo apt update &amp;&amp; sudo apt install vlatop</code></pre>
+            <p>Clave pública: <a href="./key.asc">key.asc</a> · <a href="./vlatop-archive-keyring.gpg">vlatop-archive-keyring.gpg</a></p>
+          </body>
+          </html>
+          EOF
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
