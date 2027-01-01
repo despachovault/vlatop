@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark" data-wall="aurora">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vlatop — Escritorio</title>
+  <link rel="stylesheet" href="/vendor/xterm.css" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Login Screen -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-card glass">
+      <div class="login-logo">
+        <div class="logo-mark">V</div>
+        <div>
+          <h1>vlatop</h1>
+          <p class="subtitle">Tu ordenador personal en la nube</p>
+        </div>
+      </div>
+      <form id="login-form" autocomplete="off">
+        <label>
+          <span>Usuario</span>
+          <input id="login-username" type="text" placeholder="tu_usuario" required />
+        </label>
+        <label>
+          <span>Contraseña</span>
+          <input id="login-password" type="password" placeholder="••••••••" required />
+        </label>
+        <div id="login-error" class="form-error hidden"></div>
+        <button type="submit" class="btn-primary">Iniciar sesión</button>
+      </form>
+      <div class="login-foot">
+        <span>Debian aislado · Btrfs dinámico · 0 MB idle gráfico</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop Environment -->
+  <div id="desktop" class="desktop hidden">
+    <div class="wallpaper-orb orb-1"></div>
+    <div class="wallpaper-orb orb-2"></div>
+    <div class="wallpaper-orb orb-3"></div>
+
+    <!-- Snap Guide -->
+    <div id="snap-preview" class="snap-preview hidden"></div>
+
+    <!-- Desktop Icons (populated with crisp SVGs by app.js) -->
+    <div class="desktop-icons" id="desktop-icons">
+      <button class="desk-icon" data-open="terminal">
+        <span class="icon-badge icon-term" data-icon="terminal"></span>
+        <span class="icon-label">Terminal</span>
+      </button>
+      <button class="desk-icon" data-open="files">
+        <span class="icon-badge icon-files" data-icon="folder"></span>
+        <span class="icon-label">Archivos</span>
+      </button>
+      <button class="desk-icon" data-open="notes">
+        <span class="icon-badge icon-notes" data-icon="notes"></span>
+        <span class="icon-label">Notas</span>
+      </button>
+      <button class="desk-icon" data-open="store">
+        <span class="icon-badge icon-store" data-icon="store"></span>
+        <span class="icon-label">App Store</span>
+      </button>
+      <button class="desk-icon" data-open="system">
+        <span class="icon-badge icon-sys" data-icon="system"></span>
+        <span class="icon-label">Sistema</span>
+      </button>
+    </div>
+
+    <!-- Windows Layer -->
+    <div id="windows-layer" class="windows-layer"></div>
+
+    <!-- Start Menu -->
+    <div id="start-menu" class="start-menu glass hidden">
+      <div class="start-header">
+        <div class="avatar" id="start-avatar">U</div>
+        <div style="min-width:0;flex:1;">
+          <div class="start-user" id="start-username">usuario</div>
+          <div class="start-meta" id="start-meta">Debian · contenedor activo</div>
+        </div>
+        <button id="btn-theme-toggle" class="icon-btn" title="Cambiar tema claro/oscuro" data-icon="sun"></button>
+      </div>
+      <div class="start-section-label">Aplicaciones</div>
+      <div class="start-grid">
+        <button class="start-app" data-open="terminal">
+          <span class="icon-badge icon-term sm" data-icon="terminal"></span>
+          <span>Terminal</span>
+        </button>
+        <button class="start-app" data-open="files">
+          <span class="icon-badge icon-files sm" data-icon="folder"></span>
+          <span>Archivos</span>
+        </button>
+        <button class="start-app" data-open="notes">
+          <span class="icon-badge icon-notes sm" data-icon="notes"></span>
+          <span>Bloc de notas</span>
+        </button>
+        <button class="start-app" data-open="store">
+          <span class="icon-badge icon-store sm" data-icon="store"></span>
+          <span>App Store</span>
+        </button>
+        <button class="start-app" data-open="system">
+          <span class="icon-badge icon-sys sm" data-icon="system"></span>
+          <span>Sistema</span>
+        </button>
+      </div>
+      <div class="start-section-label">Fondo de pantalla</div>
+      <div class="wall-swatches" id="wall-swatches">
+        <button class="swatch" data-wall="aurora" title="Aurora Índigo"></button>
+        <button class="swatch" data-wall="ocean" title="Océano Nocturno"></button>
+        <button class="swatch" data-wall="forest" title="Bosque Boreal"></button>
+        <button class="swatch" data-wall="graphite" title="Grafito Minimal"></button>
+        <button class="swatch" data-wall="crystal" title="Claro Cristal"></button>
+      </div>
+      <div class="start-footer">
+        <button id="btn-logout" class="btn-ghost btn-ico"><span data-icon="logout"></span><span>Salir</span></button>
+        <button id="btn-shutdown" class="btn-danger btn-ico"><span data-icon="power"></span><span>Apagar</span></button>
+      </div>
+    </div>
+
+    <!-- Quick Control Center Panel -->
+    <div id="quick-panel" class="quick-panel glass hidden">
+      <div class="qp-title">Centro de control</div>
+      <div class="qp-metric">
+        <div class="qp-row"><span>Memoria RAM</span><strong id="qp-ram">—</strong></div>
+        <div class="meter"><div class="meter-fill" id="qp-ram-bar" style="width:0%"></div></div>
+      </div>
+      <div class="qp-metric">
+        <div class="qp-row"><span>Disco Btrfs dinámico</span><strong id="qp-disk">—</strong></div>
+        <div class="meter"><div class="meter-fill" id="qp-disk-bar" style="width:0%"></div></div>
+      </div>
+      <div class="qp-info" id="qp-info">Cargando estado...</div>
+      <div class="qp-actions">
+        <button class="btn-ghost btn-sm btn-ico" id="qp-open-sys"><span data-icon="system"></span><span>Detalles</span></button>
+        <button class="btn-ghost btn-sm btn-ico" id="qp-theme"><span data-icon="palette"></span><span>Tema</span></button>
+      </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div id="ctx-menu" class="ctx-menu glass hidden"></div>
+
+    <!-- Taskbar -->
+    <footer class="taskbar glass">
+      <div class="taskbar-left">
+        <button id="btn-start" class="start-btn" title="Menú inicio">
+          <span class="logo-dot"></span>
+          <span>vlatop</span>
+        </button>
+        <div id="taskbar-windows" class="taskbar-windows"></div>
+      </div>
+      <div class="taskbar-right">
+        <button id="status-pill" class="status-pill" title="Centro de control">
+          <span class="status-dot"></span>
+          <span id="status-text">Iniciando...</span>
+        </button>
+        <div class="clock" id="clock">00:00</div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/icons.js"></script>
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

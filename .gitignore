@@ -1,0 +1,6 @@
+data/
+config.yaml
+/vlatop
+*.db
+*.db-wal
+*.db-shm
