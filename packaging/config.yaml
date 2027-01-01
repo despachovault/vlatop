@@ -1,0 +1,17 @@
+listen_addr: ":8080"
+data_dir: "/var/lib/vlatop"
+db_path: "/var/lib/vlatop/vlatop.db"
+idle_timeout: "1h"
+secure_cookies: false
+max_upload_bytes: 52428800
+incus:
+  mode: "incus"
+  socket_path: "/var/lib/incus/unix.socket"
+  binary: "incus"
+  storage_driver: "btrfs"
+  storage_pool: "vlatop-btrfs"
+  default_disk_gb: 10
+  default_memory_mb: 1024
+  default_cpus: 2
+  image_remote: "images"
+  mock_root_dir: "/var/lib/vlatop/mock-homes"
