@@ -1,0 +1,77 @@
+#!/bin/sh
+set -e
+
+if [ "$1" != "configure" ]; then
+    exit 0
+fi
+
+VLATOP_BIN="/usr/local/bin/vlatop"
+VLATOP_CFG="/etc/vlatop/config.yaml"
+VLATOP_DATA="/var/lib/vlatop"
+
+mkdir -p "$VLATOP_DATA"
+chmod 0700 "$VLATOP_DATA"
+
+# 1. Start and wait for Incus when systemd is available.
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if systemctl list-unit-files incus.socket >/dev/null 2>&1; then
+        systemctl enable --now incus.socket >/dev/null 2>&1 || true
+    fi
+    if systemctl list-unit-files incus.service >/dev/null 2>&1; then
+        systemctl enable --now incus.service >/dev/null 2>&1 || true
+    fi
+fi
+
+# Wait briefly for the Incus socket/CLI to become ready (max ~10s).
+if command -v incus >/dev/null 2>&1; then
+    i=0
+    while [ "$i" -lt 10 ]; do
+        if incus info >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+
+    # 2. Auto-initialize Incus only if it has no storage pool configured yet.
+    if incus info >/dev/null 2>&1; then
+        if ! incus storage list --format csv 2>/dev/null | grep -q .; then
+            echo "[vlatop] Inicializando Incus en modo automático (--minimal)..."
+            incus admin init --minimal >/dev/null 2>&1 || \
+                echo "[vlatop] AVISO: no se pudo auto-inicializar Incus. Ejecuta: sudo incus admin init"
+        fi
+    else
+        echo "[vlatop] AVISO: Incus aún no responde. Comprueba: sudo systemctl status incus"
+    fi
+fi
+
+# 3. Initialize vlatop DB, pinned Debian release, Btrfs pool, and isolated network/ACL.
+# (Does not overwrite /etc/vlatop/config.yaml if it already exists.)
+if [ -x "$VLATOP_BIN" ] && [ -f "$VLATOP_CFG" ]; then
+    "$VLATOP_BIN" init --config "$VLATOP_CFG" || \
+        echo "[vlatop] AVISO: vlatop init terminó con avisos. Revisa Incus/nftables y vuelve a ejecutarlo si hace falta."
+fi
+
+# 4. Enable and start/restart vlatop service automatically.
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl enable vlatop.service >/dev/null 2>&1 || true
+    if systemctl restart vlatop.service >/dev/null 2>&1; then
+        echo "[vlatop] Servicio activo en :8080."
+    else
+        echo "[vlatop] AVISO: vlatop.service no pudo arrancar aún. Revisa: sudo journalctl -u vlatop -n 30"
+    fi
+fi
+
+echo ""
+echo "================================================================"
+echo "  vlatop instalado."
+echo "  Panel admin : http://<IP-del-servidor>:8080/admin/"
+echo "  Escritorio  : http://<IP-del-servidor>:8080/"
+echo ""
+echo "  Genera tu token de /admin (válido 7 días):"
+echo "    sudo vlatop admin token create --config /etc/vlatop/config.yaml --label admin"
+echo "================================================================"
+echo ""
+
+exit 0

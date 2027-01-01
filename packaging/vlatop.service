@@ -1,7 +1,7 @@
 [Unit]
 Description=vlatop — Lightweight web desktop daemon over Incus Debian containers
-After=network.target incus.service
-Wants=incus.service
+After=network-online.target incus.service
+Wants=network-online.target incus.service
 
 [Service]
 Type=simple

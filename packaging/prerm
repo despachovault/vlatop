@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove)
+        if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+            systemctl stop vlatop.service >/dev/null 2>&1 || true
+            systemctl disable vlatop.service >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+
+exit 0

@@ -92,6 +92,7 @@ jobs:
           Section: utils
           Priority: optional
           Architecture: ${ARCH}
+          Depends: incus, btrfs-progs, nftables
           Maintainer: manuelbernalcarvajal@gmail.com
           Homepage: https://github.com/despachovault/vlatop
           Description: Lightweight web desktop daemon over Incus Debian containers
@@ -104,17 +105,8 @@ jobs:
           /etc/vlatop/config.yaml
           EOF
 
-            cat > "${PKG}/DEBIAN/postinst" <<'EOF'
-          #!/bin/sh
-          set -e
-          mkdir -p /var/lib/vlatop
-          chmod 0700 /var/lib/vlatop
-          if command -v systemctl >/dev/null 2>&1; then
-            systemctl daemon-reload || true
-          fi
-          exit 0
-          EOF
-            chmod 0755 "${PKG}/DEBIAN/postinst"
+            install -m 0755 packaging/postinst "${PKG}/DEBIAN/postinst"
+            install -m 0755 packaging/prerm "${PKG}/DEBIAN/prerm"
 
             dpkg-deb --root-owner-group --build "${PKG}" "site/pool/main/v/vlatop/vlatop_${VER}_${ARCH}.deb"
           done

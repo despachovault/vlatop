@@ -115,8 +115,10 @@ func runInit(args []string) {
 	cfg, st, _, backend := openDeps(*cfgPath, *mock)
 	defer st.Close()
 
-	if err := cfg.Save(*cfgPath); err != nil {
-		log.Fatalf("error guardando %s: %v", *cfgPath, err)
+	if _, err := os.Stat(*cfgPath); os.IsNotExist(err) {
+		if err := cfg.Save(*cfgPath); err != nil {
+			log.Fatalf("error guardando %s: %v", *cfgPath, err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
