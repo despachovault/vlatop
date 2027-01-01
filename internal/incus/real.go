@@ -19,7 +19,9 @@ import (
 
 // RealBackend manages Debian system containers using the Incus CLI with strict argument slices.
 type RealBackend struct {
-	cfg config.IncusConfig
+	cfg          config.IncusConfig
+	mu           sync.Mutex
+	networkReady bool
 }
 
 // NewReal creates a new Incus backend.
@@ -93,6 +95,9 @@ func (b *RealBackend) EnsureRunning(ctx context.Context, spec ContainerSpec) err
 		if err := b.EnsurePool(ctx); err != nil {
 			return err
 		}
+		if err := b.EnsureNetwork(ctx); err != nil {
+			return err
+		}
 		vol := b.volumeName(spec.Username)
 		// Create dynamic sparse Btrfs volume capped at DiskGB (only consumes real space written).
 		if _, err := b.run(ctx, "storage", "volume", "show", b.cfg.StoragePool, vol); err != nil {
@@ -103,14 +108,23 @@ func (b *RealBackend) EnsureRunning(ctx context.Context, spec ContainerSpec) err
 		}
 
 		img := fmt.Sprintf("%s:debian/%s", b.cfg.ImageRemote, spec.DebianRelease)
-		if _, err := b.run(ctx, "init", img, spec.Name,
-			"-s", b.cfg.StoragePool,
+		initArgs := []string{"init", img, spec.Name, "-s", b.cfg.StoragePool}
+		if b.cfg.IsolationEnabled() {
+			netName := strings.TrimSpace(b.cfg.NetworkName)
+			if netName == "" {
+				netName = "vlatopbr0"
+			}
+			initArgs = append(initArgs, "--network", netName)
+		}
+		initArgs = append(initArgs,
 			"-c", "security.privileged=false",
 			"-c", "security.nesting=false",
+			"-c", "security.guestapi=false",
 			"-c", fmt.Sprintf("limits.memory=%dMiB", spec.MemoryMB),
 			"-c", "limits.memory.enforce=hard",
 			"-c", fmt.Sprintf("limits.cpu=%d", spec.CPUs),
-		); err != nil {
+		)
+		if _, err := b.run(ctx, initArgs...); err != nil {
 			return fmt.Errorf("init container %q: %w", spec.Name, err)
 		}
 
@@ -124,22 +138,34 @@ func (b *RealBackend) EnsureRunning(ctx context.Context, spec ContainerSpec) err
 			return fmt.Errorf("attach user home volume: %w", err)
 		}
 
+		if err := b.applyContainerIsolation(ctx, spec.Name); err != nil {
+			return err
+		}
+
 		if _, err := b.run(ctx, "start", spec.Name); err != nil {
 			return fmt.Errorf("start container %q: %w", spec.Name, err)
 		}
 
-		// Wait briefly for container systemd & create the non-root user matching login username.
+		// Wait briefly for container systemd, create the non-root user, and configure IPv4->IPv6 proxy.
 		_ = b.bootstrapUser(ctx, spec)
+		_ = b.configureContainerProxy(ctx, spec.Name)
 		return nil
 	}
 
 	if !status.Running {
+		if err := b.EnsureNetwork(ctx); err != nil {
+			return err
+		}
 		if err := b.ApplyLimits(ctx, spec); err != nil {
+			return err
+		}
+		if err := b.applyContainerIsolation(ctx, spec.Name); err != nil {
 			return err
 		}
 		if _, err := b.run(ctx, "start", spec.Name); err != nil {
 			return fmt.Errorf("start container %q: %w", spec.Name, err)
 		}
+		_ = b.configureContainerProxy(ctx, spec.Name)
 	}
 	return nil
 }

@@ -15,3 +15,10 @@ incus:
   default_cpus: 2
   image_remote: "images"
   mock_root_dir: "/var/lib/vlatop/mock-homes"
+  network_isolate: true
+  network_name: "vlatopbr0"
+  network_subnet: "10.214.0.1/24"
+  network_acl: "vlatop-isolated"
+  network_dns: "1.1.1.1,9.9.9.9"
+  ipv6_translator: true
+  ipv6_translator_port: 3128

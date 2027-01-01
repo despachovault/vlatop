@@ -14,6 +14,8 @@ Escritorio web ligero y modular en **Go** sobre contenedores de sistema **Debian
   - Mismo **username** del login dentro del contenedor Debian (sin permisos `sudo`).
   - Límite duro de **RAM** (`limits.memory.enforce=hard`) y **CPU** (`limits.cpu`).
 - **Debian estable fijada**: `vlatop init` detecta la última versión estable de Debian (descartando `testing`, `unstable`, `sid`, `beta`) y la fija hasta que el admin la cambie en `/admin`.
+- **Aislamiento de red (solo Internet) + traductor IPv4→IPv6**: puente Incus dedicado (`vlatopbr0`, configurable en `config.yaml`) con `security.port_isolation=true` y `security.mac_filtering=true` en cada contenedor (sin tráfico entre vecinos en capa 2), ACL `vlatop-isolated` (requiere `nftables`, modo *fail-closed*) bloqueando rangos privados/LAN/reservados (`0/8`, `10/8`, `100.64/10`, `169.254/16`, `172.16/12`, `192.168/16`, `224/4`, `240/4`), IPv6 desactivado en el puente, DNS público validado vía DHCP y `security.guestapi=false`. El host solo conserva acceso entrante TCP `14500-15399` para el proxy inverso de apps gráficas Xpra y expone un proxy dual-stack integrado en `<gateway>:3128` (`ipv6_translator: true`) que permite a los contenedores IPv4-only llegar a Internet IPv6-only filtrando destinos privados IPv4/IPv6.
+- **Compatibilidad multiarquitectura**: compilación estática (`CGO_ENABLED=0`) y paquetes `.deb`/APT para **`amd64`** y **`arm64`**.
 
 ## Uso rápido
 

@@ -50,6 +50,7 @@ type TerminalSession interface {
 type Backend interface {
 	Mode() string
 	EnsurePool(ctx context.Context) error
+	EnsureNetwork(ctx context.Context) error
 	DetectLatestStableDebian(ctx context.Context) (string, error)
 	ListAvailableDebian(ctx context.Context) ([]string, error)
 	EnsureRunning(ctx context.Context, spec ContainerSpec) error

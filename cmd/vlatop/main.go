@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +19,7 @@ import (
 	"github.com/despachovault/vlatop/internal/config"
 	"github.com/despachovault/vlatop/internal/desktop"
 	"github.com/despachovault/vlatop/internal/incus"
+	"github.com/despachovault/vlatop/internal/netproxy"
 	"github.com/despachovault/vlatop/internal/store"
 )
 
@@ -123,10 +125,19 @@ func runInit(args []string) {
 	if err := backend.EnsurePool(ctx); err != nil {
 		log.Printf("aviso preparando pool %s (%s): %v", cfg.Incus.StoragePool, cfg.Incus.StorageDriver, err)
 	}
+	if err := backend.EnsureNetwork(ctx); err != nil {
+		log.Printf("aviso preparando red aislada %s (ACL %s): %v", cfg.Incus.NetworkName, cfg.Incus.NetworkACL, err)
+	}
+	netStatus := "desactivado"
+	if cfg.Incus.IsolationEnabled() {
+		netStatus = fmt.Sprintf("aislada (%s, %s, ACL %s — solo Internet)",
+			cfg.Incus.NetworkName, cfg.Incus.NetworkSubnet, cfg.Incus.NetworkACL)
+	}
 	fmt.Printf("vlatop inicializado correctamente.\n")
 	fmt.Printf("  Configuración : %s\n", *cfgPath)
 	fmt.Printf("  Base de datos : %s\n", cfg.DBPath)
 	fmt.Printf("  Backend       : %s (pool %s/%s)\n", backend.Mode(), cfg.Incus.StorageDriver, cfg.Incus.StoragePool)
+	fmt.Printf("  Red           : %s\n", netStatus)
 	fmt.Printf("  Debian fijada : %s (no cambiará automáticamente)\n", rel)
 	fmt.Printf("  Cuota defecto : %d GB Btrfs · %d MB RAM · %d vCPU · idle %s\n",
 		cfg.Incus.DefaultDiskGB, cfg.Incus.DefaultMemoryMB, cfg.Incus.DefaultCPUs, cfg.IdleTimeout)
@@ -151,6 +162,27 @@ func runServe(args []string) {
 
 	rel := ensurePinnedDebian(ctx, st, backend)
 	_ = backend.EnsurePool(ctx)
+	if backend.Mode() == "incus" && cfg.Incus.IsolationEnabled() {
+		if err := backend.EnsureNetwork(ctx); err != nil {
+			log.Fatalf("error crítico preparando red aislada %s (ACL %s): %v", cfg.Incus.NetworkName, cfg.Incus.NetworkACL, err)
+		}
+	}
+
+	var proxySrv *netproxy.Server
+	if backend.Mode() == "incus" && cfg.Incus.IsolationEnabled() && cfg.Incus.IPv6TranslatorEnabled() {
+		gwIP, err := incus.GatewayIPFromCIDR(cfg.Incus.NetworkSubnet)
+		if err != nil {
+			log.Fatalf("error subred para traductor IPv6: %v", err)
+		}
+		proxyAddr := net.JoinHostPort(gwIP, strconv.Itoa(cfg.Incus.IPv6TranslatorPort))
+		proxySrv = netproxy.NewServer(proxyAddr)
+		go func() {
+			log.Printf("traductor IPv4→IPv6 escuchando en http://%s (host_ipv6=%v)", proxyAddr, netproxy.HasGlobalIPv6())
+			if err := proxySrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("aviso traductor IPv4→IPv6 (%s): %v", proxyAddr, err)
+			}
+		}()
+	}
 
 	srv := desktop.NewServer(cfg, st, authSvc, backend, vlatop.WebAssets)
 	if mins, err := st.GetSetting(store.SettingIdleMinutes); err == nil {
@@ -178,6 +210,9 @@ func runServe(args []string) {
 	log.Println("deteniendo vlatop...")
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if proxySrv != nil {
+		_ = proxySrv.Shutdown(shutCtx)
+	}
 	_ = httpServer.Shutdown(shutCtx)
 }
 

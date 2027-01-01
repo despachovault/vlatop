@@ -57,36 +57,41 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Versión a empaquetar: ${VERSION}"
 
-      - name: Build static Go binary (linux/amd64)
+      - name: Build static Go binaries (linux/amd64, linux/arm64)
         run: |
           mkdir -p build
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-            -trimpath \
-            -ldflags="-s -w" \
-            -o build/vlatop \
-            ./cmd/vlatop
+          for ARCH in amd64 arm64; do
+            echo "Compilando linux/${ARCH}..."
+            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build \
+              -trimpath \
+              -ldflags="-s -w" \
+              -o "build/vlatop-${ARCH}" \
+              ./cmd/vlatop
+          done
 
-      - name: Build .deb package
+      - name: Build .deb packages (amd64, arm64)
         run: |
           VER="${{ steps.ver.outputs.version }}"
-          PKG="build/vlatop_${VER}_amd64"
-          mkdir -p "${PKG}/DEBIAN" \
-                   "${PKG}/usr/local/bin" \
-                   "${PKG}/lib/systemd/system" \
-                   "${PKG}/etc/vlatop" \
-                   "site/pool/main/v/vlatop" \
-                   "site/dists/stable/main/binary-amd64"
+          mkdir -p "site/pool/main/v/vlatop"
 
-          install -m 0755 build/vlatop "${PKG}/usr/local/bin/vlatop"
-          install -m 0644 packaging/vlatop.service "${PKG}/lib/systemd/system/vlatop.service"
-          install -m 0644 packaging/config.yaml "${PKG}/etc/vlatop/config.yaml"
+          for ARCH in amd64 arm64; do
+            PKG="build/vlatop_${VER}_${ARCH}"
+            mkdir -p "${PKG}/DEBIAN" \
+                     "${PKG}/usr/local/bin" \
+                     "${PKG}/lib/systemd/system" \
+                     "${PKG}/etc/vlatop" \
+                     "site/dists/stable/main/binary-${ARCH}"
 
-          cat > "${PKG}/DEBIAN/control" <<EOF
+            install -m 0755 "build/vlatop-${ARCH}" "${PKG}/usr/local/bin/vlatop"
+            install -m 0644 packaging/vlatop.service "${PKG}/lib/systemd/system/vlatop.service"
+            install -m 0644 packaging/config.yaml "${PKG}/etc/vlatop/config.yaml"
+
+            cat > "${PKG}/DEBIAN/control" <<EOF
           Package: vlatop
           Version: ${VER}
           Section: utils
           Priority: optional
-          Architecture: amd64
+          Architecture: ${ARCH}
           Maintainer: manuelbernalcarvajal@gmail.com
           Homepage: https://github.com/despachovault/vlatop
           Description: Lightweight web desktop daemon over Incus Debian containers
@@ -95,11 +100,11 @@ jobs:
            GUI apps backed by unprivileged Debian system containers in Incus.
           EOF
 
-          cat > "${PKG}/DEBIAN/conffiles" <<EOF
+            cat > "${PKG}/DEBIAN/conffiles" <<EOF
           /etc/vlatop/config.yaml
           EOF
 
-          cat > "${PKG}/DEBIAN/postinst" <<'EOF'
+            cat > "${PKG}/DEBIAN/postinst" <<'EOF'
           #!/bin/sh
           set -e
           mkdir -p /var/lib/vlatop
@@ -109,21 +114,24 @@ jobs:
           fi
           exit 0
           EOF
-          chmod 0755 "${PKG}/DEBIAN/postinst"
+            chmod 0755 "${PKG}/DEBIAN/postinst"
 
-          dpkg-deb --root-owner-group --build "${PKG}" "site/pool/main/v/vlatop/vlatop_${VER}_amd64.deb"
+            dpkg-deb --root-owner-group --build "${PKG}" "site/pool/main/v/vlatop/vlatop_${VER}_${ARCH}.deb"
+          done
 
       - name: Generate APT metadata (Packages & Release)
         run: |
           cd site
-          dpkg-scanpackages --arch amd64 pool/ /dev/null > dists/stable/main/binary-amd64/Packages
-          gzip -k -9 dists/stable/main/binary-amd64/Packages
+          for ARCH in amd64 arm64; do
+            dpkg-scanpackages --arch "${ARCH}" pool/ /dev/null > "dists/stable/main/binary-${ARCH}/Packages"
+            gzip -k -9 "dists/stable/main/binary-${ARCH}/Packages"
+          done
           apt-ftparchive \
             -o APT::FTPArchive::Release::Origin="vlatop" \
             -o APT::FTPArchive::Release::Label="vlatop" \
             -o APT::FTPArchive::Release::Suite="stable" \
             -o APT::FTPArchive::Release::Codename="stable" \
-            -o APT::FTPArchive::Release::Architectures="amd64" \
+            -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
             -o APT::FTPArchive::Release::Components="main" \
             -o APT::FTPArchive::Release::Description="Repositorio APT oficial de vlatop" \
             release dists/stable > dists/stable/Release
@@ -182,11 +190,11 @@ jobs:
           </head>
           <body>
             <h1>Repositorio APT de vlatop</h1>
-            <p>Versión publicada: <strong>${{ steps.ver.outputs.version }}</strong> (<code>amd64</code>).</p>
+            <p>Versión publicada: <strong>${{ steps.ver.outputs.version }}</strong> (<code>amd64</code>, <code>arm64</code>).</p>
             <pre><code>curl -fsSL https://despachovault.github.io/vlatop/vlatop-archive-keyring.gpg \\
             | sudo tee /etc/apt/keyrings/vlatop.gpg &gt; /dev/null
 
-          echo "deb [signed-by=/etc/apt/keyrings/vlatop.gpg arch=amd64] https://despachovault.github.io/vlatop stable main" \\
+          echo "deb [signed-by=/etc/apt/keyrings/vlatop.gpg] https://despachovault.github.io/vlatop stable main" \\
             | sudo tee /etc/apt/sources.list.d/vlatop.list &gt; /dev/null
 
           sudo apt update &amp;&amp; sudo apt install vlatop</code></pre>

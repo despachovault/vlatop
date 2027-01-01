@@ -32,7 +32,32 @@ type IncusConfig struct {
 	DefaultCPUs     int    `yaml:"default_cpus"`
 	ImageRemote     string `yaml:"image_remote"`
 	MockRootDir     string `yaml:"mock_root_dir"`
+	NetworkIsolate     *bool  `yaml:"network_isolate"`
+	NetworkName        string `yaml:"network_name"`
+	NetworkSubnet      string `yaml:"network_subnet"`
+	NetworkACL         string `yaml:"network_acl"`
+	NetworkDNS         string `yaml:"network_dns"`
+	IPv6Translator     *bool  `yaml:"ipv6_translator"`
+	IPv6TranslatorPort int    `yaml:"ipv6_translator_port"`
 }
+
+// IsolationEnabled returns true when container network isolation is enabled (default true).
+func (c IncusConfig) IsolationEnabled() bool {
+	if c.NetworkIsolate == nil {
+		return true
+	}
+	return *c.NetworkIsolate
+}
+
+// IPv6TranslatorEnabled returns true when the host dual-stack IPv4->IPv6 proxy translator is enabled (default true).
+func (c IncusConfig) IPv6TranslatorEnabled() bool {
+	if c.IPv6Translator == nil {
+		return true
+	}
+	return *c.IPv6Translator
+}
+
+func boolPtr(v bool) *bool { return &v }
 
 // Default returns sensible production defaults tailored for a lightweight multi-user host.
 func Default() *Config {
@@ -45,16 +70,23 @@ func Default() *Config {
 		SecureCookies:  false,
 		MaxUploadBytes: 50 * 1024 * 1024, // 50 MB
 		Incus: IncusConfig{
-			Mode:            "incus",
-			SocketPath:      "/var/lib/incus/unix.socket",
-			Binary:          "incus",
-			StorageDriver:   "btrfs",
-			StoragePool:     "vlatop-btrfs",
-			DefaultDiskGB:   10,
-			DefaultMemoryMB: 1024,
-			DefaultCPUs:     2,
-			ImageRemote:     "images",
-			MockRootDir:     filepath.Join(dataDir, "mock-homes"),
+			Mode:               "incus",
+			SocketPath:         "/var/lib/incus/unix.socket",
+			Binary:             "incus",
+			StorageDriver:      "btrfs",
+			StoragePool:        "vlatop-btrfs",
+			DefaultDiskGB:      10,
+			DefaultMemoryMB:    1024,
+			DefaultCPUs:        2,
+			ImageRemote:        "images",
+			MockRootDir:        filepath.Join(dataDir, "mock-homes"),
+			NetworkIsolate:     boolPtr(true),
+			NetworkName:        "vlatopbr0",
+			NetworkSubnet:      "10.214.0.1/24",
+			NetworkACL:         "vlatop-isolated",
+			NetworkDNS:         "1.1.1.1,9.9.9.9",
+			IPv6Translator:     boolPtr(true),
+			IPv6TranslatorPort: 3128,
 		},
 	}
 }
@@ -113,6 +145,27 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Incus.MockRootDir == "" {
 		cfg.Incus.MockRootDir = filepath.Join(cfg.DataDir, "mock-homes")
+	}
+	if cfg.Incus.NetworkIsolate == nil {
+		cfg.Incus.NetworkIsolate = boolPtr(true)
+	}
+	if cfg.Incus.NetworkName == "" {
+		cfg.Incus.NetworkName = "vlatopbr0"
+	}
+	if cfg.Incus.NetworkSubnet == "" {
+		cfg.Incus.NetworkSubnet = "10.214.0.1/24"
+	}
+	if cfg.Incus.NetworkACL == "" {
+		cfg.Incus.NetworkACL = "vlatop-isolated"
+	}
+	if cfg.Incus.NetworkDNS == "" {
+		cfg.Incus.NetworkDNS = "1.1.1.1,9.9.9.9"
+	}
+	if cfg.Incus.IPv6Translator == nil {
+		cfg.Incus.IPv6Translator = boolPtr(true)
+	}
+	if cfg.Incus.IPv6TranslatorPort <= 0 {
+		cfg.Incus.IPv6TranslatorPort = 3128
 	}
 	return cfg, nil
 }

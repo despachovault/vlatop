@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -43,6 +44,10 @@ func (m *MockBackend) Mode() string { return "mock" }
 
 func (m *MockBackend) EnsurePool(ctx context.Context) error {
 	return os.MkdirAll(m.rootDir, 0o700)
+}
+
+func (m *MockBackend) EnsureNetwork(ctx context.Context) error {
+	return nil
 }
 
 func (m *MockBackend) DetectLatestStableDebian(ctx context.Context) (string, error) {
@@ -356,7 +361,14 @@ func (t *mockTerminal) execMock(line string) string {
 		}
 		return "/home/" + t.spec.Username + "/" + t.cwd
 	case "uname":
-		return fmt.Sprintf("Linux %s 6.12-debian-%s x86_64 GNU/Linux (mock)", t.spec.Name, t.spec.DebianRelease)
+		arch := runtime.GOARCH
+		switch arch {
+		case "amd64":
+			arch = "x86_64"
+		case "arm64":
+			arch = "aarch64"
+		}
+		return fmt.Sprintf("Linux %s 6.12-debian-%s %s GNU/Linux (mock)", t.spec.Name, t.spec.DebianRelease, arch)
 	case "free":
 		return fmt.Sprintf("Mem: %dMi total, 42Mi used, %dMi available", t.spec.MemoryMB, max(0, t.spec.MemoryMB-42))
 	case "df":
