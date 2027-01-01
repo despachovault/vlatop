@@ -239,9 +239,7 @@ func (b *RealBackend) EnsureNetwork(ctx context.Context) error {
 func (b *RealBackend) ensureIsolationACL(ctx context.Context, aclName, gwIP string) error {
 	raw, err := b.run(ctx, "network", "acl", "show", aclName, "--format", "json")
 	if err != nil {
-		if _, createErr := b.run(ctx, "network", "acl", "create", aclName,
-			"description=vlatop: solo Internet, sin LAN ni vecinos",
-		); createErr != nil {
+		if _, createErr := b.run(ctx, "network", "acl", "create", aclName); createErr != nil {
 			return fmt.Errorf("crear ACL %q: %w", aclName, createErr)
 		}
 		raw, err = b.run(ctx, "network", "acl", "show", aclName, "--format", "json")
